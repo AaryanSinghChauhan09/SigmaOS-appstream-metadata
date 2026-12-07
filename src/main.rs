@@ -1,20 +1,22 @@
-//! SigmaOS-appstream-metadata — CLI over the persistent metadata store.
+//! SigmaOS-appstream-metadata — metainfo validation/install CLI.
 //!
 //! Commands:
-//!   metadata add <id> <name> [kind] [detail]
-//!   metadata list
-//!   event add <id> <subject> [detail] [timestamp]
-//!   event list
-//!   stats
+//!   metadata validate FILE.metainfo.xml   Validate one file
+//!   metadata validate-dir DIR             Validate all in a dir
+//!   metadata install FILE [--system]      Install into metainfo dir
+//!   metadata uninstall FILE               Remove installed file
+//!   metadata list [--system]              List installed files
 //!
-//! Store location: `--store PATH`, `$SIGMAOS_APPSTREAM_METADATA_STORE`, else
-//! `$XDG_STATE_HOME/sigmaos/appstream-metadata.db`.
+//! User dir: $XDG_DATA_HOME/metainfo or ~/.local/share/metainfo.
+//! System dir (--system): /usr/share/metainfo.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::time::{SystemTime, UNIX_EPOCH};
 
-use appstream_metadata::{AppstreamMetadata, Event, Metadata};
+use appstream_metadata::{
+    install, installed, system_metainfo_dir, uninstall, user_metainfo_dir, validate_dir,
+    validate_file, DirReport,
+};
 
 fn fail(msg: impl std::fmt::Display) -> ExitCode {
     eprintln!("sigmaos-appstream-metadata: {msg}");
@@ -23,142 +25,113 @@ fn fail(msg: impl std::fmt::Display) -> ExitCode {
 
 fn usage() -> ! {
     eprintln!(
-        "usage: sigmaos-appstream-metadata [--store PATH] <command>\n\
+        "usage: sigmaos-appstream-metadata <command>\n\
          \n\
          commands:\n\
-         \x20 metadata add <id> <name> [kind] [detail]\n\
-         \x20 metadata list\n\
-         \x20 event add <id> <subject> [detail] [timestamp]\n\
-         \x20 event list\n\
-         \x20 stats"
+         \x20 validate FILE.metainfo.xml\n\
+         \x20 validate-dir DIR\n\
+         \x20 install FILE.metainfo.xml [--system]\n\
+         \x20 uninstall FILE.metainfo.xml [--system]\n\
+         \x20 list [--system]"
     );
     std::process::exit(2);
 }
 
-fn store_path(args: &[String]) -> Result<(PathBuf, Vec<String>), ExitCode> {
-    let mut path = std::env::var("SIGMAOS_APPSTREAM_METADATA_STORE")
-        .map(PathBuf::from)
-        .ok()
-        .or_else(|| {
-            std::env::var("XDG_STATE_HOME")
-                .ok()
-                .map(|d| PathBuf::from(d).join("sigmaos/appstream-metadata.db"))
-        })
-        .or_else(|| {
-            std::env::var("HOME")
-                .ok()
-                .map(|h| PathBuf::from(h).join(".local/state/sigmaos/appstream-metadata.db"))
-        })
-        .unwrap_or_else(|| PathBuf::from("appstream-metadata.db"));
-    let mut rest = Vec::new();
-    let mut it = args.iter();
-    while let Some(a) = it.next() {
-        if a == "--store" {
-            match it.next() {
-                Some(p) => path = PathBuf::from(p),
-                None => return Err(fail("--store requires a path")),
-            }
-        } else {
-            rest.push(a.clone());
-        }
+fn dest_dir(args: &[String]) -> PathBuf {
+    if args.iter().any(|a| a == "--system") {
+        system_metainfo_dir()
+    } else {
+        user_metainfo_dir()
     }
-    Ok((path, rest))
 }
 
-fn now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
+fn print_validation(path: &Path, v: &appstream_metadata::Validation) {
+    println!("{}: {} — {}", path.display(), v.id, v.name);
+    println!("  summary: {}", v.summary);
+    for w in &v.warnings {
+        println!("  warning: {w}");
+    }
 }
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.iter().any(|a| a == "--help" || a == "-h") {
+    if args.is_empty() || args[0] == "-h" || args[0] == "--help" {
         usage();
     }
-    let (path, rest) = match store_path(&args) {
-        Ok(v) => v,
-        Err(code) => return code,
-    };
-    let mut store = match AppstreamMetadata::load_from(&path) {
-        Ok(s) => s,
-        Err(e) => return fail(format!("cannot load {}: {e}", path.display())),
-    };
-    let (cmd, rest) = match rest.split_first() {
-        Some((c, sub)) => (c.as_str(), sub),
-        None => usage(),
-    };
+    let positional: Vec<&String> = args[1..].iter().filter(|a| !a.starts_with('-')).collect();
 
-    let mut dirty = false;
-    match cmd {
-        "metadata" => match rest.first().map(String::as_str) {
-            Some("add") => {
-                let (id, name) = match (rest.get(1), rest.get(2)) {
-                    (Some(i), Some(n)) => (i.clone(), n.clone()),
-                    _ => usage(),
-                };
-                let kind = rest.get(3).cloned().unwrap_or_else(|| "default".into());
-                let detail = rest.get(4).cloned().unwrap_or_default();
-                match store.add_metadata(Metadata {
-                    id,
-                    name,
-                    kind,
-                    detail,
-                }) {
-                    Ok(()) => dirty = true,
-                    Err(e) => return fail(e),
+    match args[0].as_str() {
+        "validate" => {
+            let Some(f) = positional.first() else { usage() };
+            match validate_file(Path::new(f)) {
+                Ok(v) => {
+                    print_validation(Path::new(f), &v);
+                    ExitCode::SUCCESS
                 }
+                Err(e) => fail(e),
             }
-            Some("list") => {
-                for it in store.metadatas() {
-                    println!("{}\t{}\t{}\t{}", it.id, it.name, it.kind, it.detail);
+        }
+        "validate-dir" => {
+            let Some(d) = positional.first() else { usage() };
+            match validate_dir(Path::new(d)) {
+                Ok(report) => {
+                    let DirReport { ok, errors } = report;
+                    for (p, v) in &ok {
+                        println!("OK   {}", p.display());
+                        for w in &v.warnings {
+                            println!("     warning: {w}");
+                        }
+                    }
+                    for (p, e) in &errors {
+                        println!("FAIL {}: {e}", p.display());
+                    }
+                    if errors.is_empty() {
+                        ExitCode::SUCCESS
+                    } else {
+                        ExitCode::FAILURE
+                    }
                 }
+                Err(e) => fail(e),
             }
-            _ => usage(),
-        },
-        "event" => match rest.first().map(String::as_str) {
-            Some("add") => {
-                let (id, subject) = match (rest.get(1), rest.get(2)) {
-                    (Some(i), Some(s)) => (i.clone(), s.clone()),
-                    _ => usage(),
-                };
-                let detail = rest.get(3).cloned().unwrap_or_default();
-                let timestamp = match rest.get(4) {
-                    Some(t) => match t.parse::<u64>() {
-                        Ok(v) => v,
-                        Err(_) => return fail(format!("invalid timestamp: {t}")),
-                    },
-                    None => now(),
-                };
-                match store.add_event(Event {
-                    id,
-                    subject,
-                    detail,
-                    timestamp,
-                }) {
-                    Ok(()) => dirty = true,
-                    Err(e) => return fail(e),
+        }
+        "install" => {
+            let Some(f) = positional.first() else { usage() };
+            let dir = dest_dir(&args);
+            match install(Path::new(f), &dir) {
+                Ok(p) => {
+                    println!("installed {}", p.display());
+                    ExitCode::SUCCESS
                 }
+                Err(e) => fail(e),
             }
-            Some("list") => {
-                for e in store.events() {
-                    println!("{}\t{}\t{}\t{}", e.id, e.subject, e.timestamp, e.detail);
+        }
+        "uninstall" => {
+            let Some(f) = positional.first() else { usage() };
+            let fname = Path::new(f)
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or(f);
+            let dir = dest_dir(&args);
+            match uninstall(&dir, fname) {
+                Ok(()) => {
+                    println!("removed {fname}");
+                    ExitCode::SUCCESS
                 }
+                Err(e) => fail(e),
             }
-            _ => usage(),
-        },
-        "stats" => {
-            println!("metadatas: {}", store.metadata_count());
-            println!("events: {}", store.event_count());
+        }
+        "list" => {
+            let dir = dest_dir(&args);
+            match installed(&dir) {
+                Ok(names) => {
+                    for n in names {
+                        println!("{n}");
+                    }
+                    ExitCode::SUCCESS
+                }
+                Err(e) => fail(e),
+            }
         }
         _ => usage(),
     }
-
-    if dirty {
-        if let Err(e) = store.save_to(&path) {
-            return fail(format!("cannot save {}: {e}", path.display()));
-        }
-    }
-    ExitCode::SUCCESS
 }
