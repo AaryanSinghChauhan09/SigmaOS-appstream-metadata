@@ -1,6 +1,6 @@
 ---
 name: sigmaos-appstream-metadata-maintenance
-description: Maintain SigmaOS-appstream-metadata (system): AppStream Metadata
+description: "Maintain SigmaOS-appstream-metadata (system): AppStream Metadata"
 ---
 
 # SigmaOS-appstream-metadata Maintenance & Parity Skill
