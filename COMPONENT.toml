@@ -7,7 +7,7 @@ description = "AppStream Metadata"
 upstream = []
 
 [contract]
-provides = ["component"]
+provides = ["sigmaos-appstream-metadata"]
 depends_on = []
 
 [maturity]
