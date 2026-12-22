@@ -1,6 +1,6 @@
 # SigmaOS-appstream-metadata
 
-- **Description:** AppStream Metadata
+- **Description:** AppStream metainfo validation and component metadata indexing
 - **Language:** rust · **Maturity:** Implemented
 - **Implementation:** Rust crate — 2 source file(s), ~436 non-empty LOC
 - **Tests:** `tests/` present

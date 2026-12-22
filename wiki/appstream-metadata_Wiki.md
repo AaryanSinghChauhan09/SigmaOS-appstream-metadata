@@ -1,6 +1,6 @@
 # SigmaOS-appstream-metadata Component Wiki
 
-AppStream Metadata
+AppStream metainfo validation and component metadata indexing
 
 ## Component contract
 

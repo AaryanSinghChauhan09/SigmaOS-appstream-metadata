@@ -4,7 +4,7 @@
 
 ## 1. Current Working Status
 
-- **Description:** AppStream Metadata
+- **Description:** AppStream metainfo validation and component metadata indexing
 - **Working State:** **Implemented & Tested**
 - **Component Metadata:** Name `SigmaOS-appstream-metadata` · Version `0.1.0` · Kind `deployment` · Category `Deployment`
 - **Declared Maturity:** `Implemented` | **Active Registry (`COMPONENTS-ACTIVE.toml`):** No

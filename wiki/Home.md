@@ -1,10 +1,10 @@
 # SigmaOS-appstream-metadata
 
-AppStream Metadata
+AppStream metainfo validation and component metadata indexing
 
 ## Overview
 
-`SigmaOS-appstream-metadata` — AppStream Metadata. It follows the fleet-wide
+`SigmaOS-appstream-metadata` — AppStream metainfo validation and component metadata indexing. It follows the fleet-wide
 engineering principles: single responsibility, fail-fast errors, secure
 defaults, AAA-tested code, and SigmaOS identity only.
 
