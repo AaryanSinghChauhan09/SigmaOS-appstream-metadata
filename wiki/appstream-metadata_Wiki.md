@@ -4,7 +4,7 @@ AppStream Metadata
 
 ## Component contract
 
-- **Provides:** component
+- **Provides:** `sigmaos-appstream-metadata`
 - **Maturity:** Implemented
 - **Language:** rust
 
